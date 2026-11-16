@@ -1,0 +1,67 @@
+<!doctype html>
+<html lang="es">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>{% block title %}Clipper{% endblock %}</title>
+  <style>
+    :root {
+      --bg: #f6f7f9; --panel: #ffffff; --text: #16181d; --muted: #5f6672; --border: #e2e5ea;
+      --accent: #5b4bdb; --accent-text: #ffffff; --ok: #1f8a4c; --warn: #b26a00; --err: #c0392b; --chip: #eef0f4;
+    }
+    @media (prefers-color-scheme: dark) {
+      :root { --bg: #111317; --panel: #1a1d23; --text: #e8eaee; --muted: #9aa1ad; --border: #2b2f37;
+              --accent: #8b7dff; --accent-text: #0e0e12; --ok: #4cc98a; --warn: #f0a63a; --err: #ff6b5e; --chip: #252932; }
+    }
+    * { box-sizing: border-box; }
+    body { margin: 0; font: 15px/1.5 system-ui, -apple-system, "Segoe UI", Roboto, sans-serif; background: var(--bg); color: var(--text); }
+    header { display: flex; gap: 20px; align-items: center; padding: 14px 24px; border-bottom: 1px solid var(--border); background: var(--panel); position: sticky; top: 0; z-index: 2; }
+    header .brand { font-weight: 700; letter-spacing: .3px; }
+    header nav a { color: var(--muted); text-decoration: none; margin-right: 16px; }
+    header nav a:hover, header nav a.active { color: var(--text); }
+    main { max-width: 1200px; margin: 0 auto; padding: 24px 16px 64px; }
+    h1 { font-size: 22px; margin: 0 0 16px; } h2 { font-size: 17px; margin: 28px 0 12px; }
+    .card { background: var(--panel); border: 1px solid var(--border); border-radius: 12px; padding: 16px; }
+    .grid { display: grid; gap: 16px; grid-template-columns: repeat(auto-fill, minmax(280px, 1fr)); }
+    .row { display: flex; gap: 10px; flex-wrap: wrap; align-items: center; }
+    .muted { color: var(--muted); } .small { font-size: 13px; }
+    table { width: 100%; border-collapse: collapse; background: var(--panel); border: 1px solid var(--border); border-radius: 12px; overflow: hidden; }
+    th, td { text-align: left; padding: 10px 12px; border-bottom: 1px solid var(--border); vertical-align: top; }
+    th { font-size: 12px; text-transform: uppercase; letter-spacing: .5px; color: var(--muted); }
+    tr:last-child td { border-bottom: none; }
+    a { color: var(--accent); }
+    input[type=text], input[type=number], select, textarea { width: 100%; padding: 8px 10px; border-radius: 8px; border: 1px solid var(--border); background: var(--bg); color: var(--text); font: inherit; }
+    label { font-size: 13px; color: var(--muted); display: block; margin-bottom: 4px; }
+    button, .btn { cursor: pointer; border: 1px solid var(--border); background: var(--chip); color: var(--text); padding: 7px 14px; border-radius: 8px; font: inherit; text-decoration: none; display: inline-block; }
+    button.primary { background: var(--accent); color: var(--accent-text); border-color: var(--accent); font-weight: 600; }
+    button.danger { color: var(--err); }
+    .badge { display: inline-block; padding: 2px 8px; border-radius: 999px; font-size: 12px; background: var(--chip); color: var(--muted); white-space: nowrap; }
+    .badge.ok { color: var(--ok); } .badge.warn { color: var(--warn); } .badge.err { color: var(--err); }
+    .stats { display: grid; grid-template-columns: repeat(auto-fit, minmax(140px, 1fr)); gap: 12px; margin-bottom: 20px; }
+    .stat .n { font-size: 26px; font-weight: 700; } .stat .l { color: var(--muted); font-size: 13px; }
+    video, .thumb { width: 100%; aspect-ratio: 9 / 16; background: #000; border-radius: 10px; object-fit: contain; display: block; }
+    .clip h3 { font-size: 15px; margin: 10px 0 4px; }
+    .err-box { color: var(--err); font-size: 13px; white-space: pre-wrap; word-break: break-word; }
+    .form-grid { display: grid; gap: 12px; grid-template-columns: 2fr 1fr 110px; }
+    @media (max-width: 720px) { .form-grid { grid-template-columns: 1fr; } header { flex-wrap: wrap; } }
+    details summary { cursor: pointer; color: var(--muted); font-size: 13px; }
+  </style>
+  {% block head %}{% endblock %}
+</head>
+<body>
+  <header>
+    <span class="brand">✂ Clipper</span>
+    <nav>
+      <a href="/">Vídeos</a>
+      <a href="/review">Revisión</a>
+      <a href="/jobs">Jobs</a>
+      <a href="/api/docs">API</a>
+    </nav>
+    <span class="muted small" style="margin-left:auto">
+      {% if settings.publish_dry_run %}<span class="badge warn">publicación simulada</span>{% endif %}
+      {% if settings.require_approval %}<span class="badge">aprobación humana</span>{% endif %}
+    </span>
+  </header>
+  <main>{% block content %}{% endblock %}</main>
+</body>
+</html>

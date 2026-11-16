@@ -1,0 +1,9 @@
+.venv
+.git
+data
+.env
+**/__pycache__
+.pytest_cache
+.ruff_cache
+*.mp4
+*.wav

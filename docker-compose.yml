@@ -1,0 +1,54 @@
+x-clipper: &clipper
+  build: .
+  image: clipper:latest
+  env_file:
+    - path: .env
+      required: false
+  environment:
+    CLIPPER_DATA_DIR: /data
+    CLIPPER_TEMPLATES_DIR: /app/templates
+    # SQLite en un volumen Docker (no en el bind mount de Windows: el bloqueo de ficheros es más fiable).
+    CLIPPER_DATABASE_URL: ${CLIPPER_DATABASE_URL:-sqlite:////db/clipper.db}
+  volumes:
+    - ./data:/data            # vídeos, clips, transcripciones, secretos (visibles en el host)
+    - ./templates:/app/templates:ro
+    - dbdata:/db
+    - models:/models          # caché de modelos Whisper (se descargan una vez)
+  restart: unless-stopped
+
+services:
+  web:
+    <<: *clipper
+    command: ["web", "--host", "0.0.0.0", "--port", "8000"]
+    ports:
+      - "127.0.0.1:8000:8000"  # solo accesible desde esta máquina
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8000/healthz')"]
+      interval: 30s
+      timeout: 5s
+      retries: 3
+
+  worker:
+    <<: *clipper
+    command: ["worker"]
+    depends_on:
+      web:
+        condition: service_started
+
+  # Opcional: docker compose --profile postgres up
+  # y CLIPPER_DATABASE_URL=postgresql+psycopg://clipper:${POSTGRES_PASSWORD}@postgres:5432/clipper en .env
+  postgres:
+    image: postgres:16-alpine
+    profiles: ["postgres"]
+    environment:
+      POSTGRES_USER: clipper
+      POSTGRES_DB: clipper
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?define POSTGRES_PASSWORD en .env}
+    volumes:
+      - pgdata:/var/lib/postgresql/data
+    restart: unless-stopped
+
+volumes:
+  dbdata:
+  models:
+  pgdata:

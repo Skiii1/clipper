@@ -1,0 +1,58 @@
+{% macro status_badge(s) -%}
+{%- set ok = ['done','succeeded','rendered','published','approved','simulated'] -%}
+{%- set warn = ['queued','running','ingesting','transcribing','detecting','rendering','publishing','uploading','pending_approval','processing','detected','ingested','transcribed'] -%}
+{%- set err = ['failed','rejected'] -%}
+<span class="badge {% if s in ok %}ok{% elif s in err %}err{% elif s in warn %}warn{% endif %}">{{ s }}</span>
+{%- endmacro %}
+
+{% macro clip_card(c, platforms, show_actions=True) -%}
+<div class="card clip">
+  {% if c.has_video %}
+    <video src="/media/clip/{{ c.id }}.mp4" controls preload="none" {% if c.has_thumb %}poster="/media/thumb/{{ c.id }}.jpg"{% endif %}></video>
+  {% else %}
+    <div class="thumb"></div>
+  {% endif %}
+  <h3>#{{ c.rank }} · {{ c.title }}</h3>
+  <div class="row small">
+    {{ status_badge(c.status) }}
+    <span class="badge">score {{ '%.2f'|format(c.score) }}</span>
+    <span class="badge">{{ c.duration }} s</span>
+    <span class="badge">{{ c.detector }}</span>
+    <span class="badge">{{ 'con subtítulos' if c.subtitles else 'sin subtítulos' }}</span>
+  </div>
+  <p class="small muted">{{ c.reason }}</p>
+  <p class="small">{{ c.hashtags|join(' ') }}</p>
+  {% for p in c.publications %}
+    <div class="small">{{ p.platform }}: {{ status_badge(p.status) }}
+      {% if p.url %}<a href="{{ p.url }}" target="_blank" rel="noopener">enlace</a>{% endif %}
+      {% if p.error %}<div class="err-box">{{ p.error }}</div>{% endif %}
+    </div>
+  {% endfor %}
+  {% if c.error %}<div class="err-box">{{ c.error }}</div>{% endif %}
+  {% if show_actions and c.status in ['pending_approval', 'rendered', 'failed'] and c.has_video %}
+  <details {% if c.status == 'pending_approval' %}open{% endif %} style="margin-top:10px">
+    <summary>Aprobar / editar</summary>
+    <form method="post" action="/clips/{{ c.id }}/approve" style="margin-top:8px">
+      <label>Título</label><input type="text" name="title" value="{{ c.title }}" maxlength="100">
+      <label style="margin-top:8px">Hashtags</label><input type="text" name="hashtags" value="{{ c.hashtags|join(' ') }}">
+      <div class="row small" style="margin:8px 0">
+        {% for p in platforms %}
+          <label style="display:inline"><input type="checkbox" name="platforms" value="{{ p }}" {% if p in settings.platform_list %}checked{% endif %}> {{ p }}</label>
+        {% endfor %}
+      </div>
+      <div class="row">
+        <button class="primary" type="submit">Aprobar y publicar</button>
+        <button class="danger" type="submit" formaction="/clips/{{ c.id }}/reject">Rechazar</button>
+      </div>
+    </form>
+  </details>
+  {% endif %}
+  {% if show_actions and c.status in ['pending_approval', 'rendered', 'failed'] and c.has_video %}
+  <form method="post" action="/clips/{{ c.id }}/rerender" class="row small" style="margin-top:8px">
+    <input type="hidden" name="subtitles" value="{{ 'off' if c.subtitles else 'on' }}">
+    <button type="submit">{{ 'Quitar subtítulos' if c.subtitles else 'Poner subtítulos' }}</button>
+    <span class="muted">vuelve a renderizar el clip (1-3 min)</span>
+  </form>
+  {% endif %}
+</div>
+{%- endmacro %}

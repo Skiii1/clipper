@@ -1,0 +1,21 @@
+# Override para GPU NVIDIA (no probado en esta máquina: requiere NVIDIA Container Toolkit / WSL2 con CUDA).
+#   docker compose -f docker-compose.yml -f docker-compose.gpu.yml up --build
+# Comprueba NVENC con: docker compose run --rm --entrypoint ffmpeg worker -hide_banner -encoders | grep nvenc
+services:
+  worker:
+    build:
+      context: .
+      args:
+        WITH_CUDA: "1"
+    environment:
+      CLIPPER_WHISPER_DEVICE: cuda
+      CLIPPER_WHISPER_MODEL: large-v3
+      CLIPPER_VIDEO_ENCODER: h264_nvenc
+      NVIDIA_DRIVER_CAPABILITIES: compute,utility,video
+    deploy:
+      resources:
+        reservations:
+          devices:
+            - driver: nvidia
+              count: all
+              capabilities: [gpu]

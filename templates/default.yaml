@@ -1,0 +1,26 @@
+# Plantilla por defecto: vídeo completo sobre fondo desenfocado + subtítulos karaoke.
+# Funciona con cualquier relación de aspecto sin perder contenido.
+width: 1080
+height: 1920
+fps: 30
+layout:
+  kind: blur_background
+  blur_strength: 20
+subtitles:
+  enabled: true
+  mode: karaoke          # karaoke | word | line
+  font: DejaVu Sans      # en Windows sin Docker usa p. ej. "Arial"
+  font_size: 80
+  bold: true
+  uppercase: true
+  primary_color: "#FFFFFF"
+  highlight_color: "#FFD400"
+  outline_color: "#000000"
+  outline: 5
+  shadow: 2
+  margin_v: 420          # px desde abajo (deja sitio a la UI de TikTok/Shorts)
+  max_words_per_line: 4
+  max_chars_per_line: 22
+  pop: true
+audio_bitrate: 192k
+loudnorm: false        # true = normalizar volumen a -14 LUFS; false = audio original sin filtros

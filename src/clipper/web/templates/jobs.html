@@ -1,0 +1,32 @@
+{% extends "base.html" %}
+{% from "_status.html" import status_badge %}
+{% block head %}<meta http-equiv="refresh" content="10">{% endblock %}
+{% block title %}Jobs · Clipper{% endblock %}
+{% block content %}
+<h1>Jobs</h1>
+<div class="row small" style="margin-bottom:12px">
+  <a class="btn" href="/jobs">Todos</a>
+  {% for s in ['queued','running','succeeded','failed','cancelled'] %}<a class="btn" href="/jobs?status={{ s }}">{{ s }}</a>{% endfor %}
+  {% if active %}
+  <form method="post" action="/jobs/stop-all" style="margin-left:auto" onsubmit="return confirm('¿Cancelar las {{ active }} tareas pendientes o en curso? Las descargas y grabaciones se detienen.')">
+    <button type="submit">Cancelar todas las pendientes ({{ active }})</button>
+  </form>
+  {% endif %}
+</div>
+<table>
+  <tr><th>#</th><th>Tipo</th><th>Estado</th><th>Intentos</th><th>Vídeo / clip</th><th>Eventos</th><th></th></tr>
+  {% for j in jobs %}
+  <tr>
+    <td>{{ j.id }}</td><td>{{ j.type }}</td><td>{{ status_badge(j.status) }}</td>
+    <td>{{ j.attempts }}/{{ j.max_attempts }}</td>
+    <td class="small">{% if j.video_id %}<a href="/videos/{{ j.video_id }}">{{ j.video_id }}</a>{% endif %}<div class="muted">{{ j.clip_id or '' }}</div></td>
+    <td class="small">
+      {% for e in j.events %}<div class="{% if e.level == 'error' %}err-box{% endif %}">{{ e.ts.strftime('%H:%M:%S') }} · {{ e.message|truncate(300) }}</div>{% endfor %}
+    </td>
+    <td>{% if j.status in ['failed', 'cancelled'] %}<form method="post" action="/jobs/{{ j.id }}/retry"><button>Reintentar</button></form>{% endif %}</td>
+  </tr>
+  {% else %}
+  <tr><td colspan="7" class="muted">Sin jobs.</td></tr>
+  {% endfor %}
+</table>
+{% endblock %}

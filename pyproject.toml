@@ -1,0 +1,59 @@
+[build-system]
+requires = ["hatchling>=1.24"]
+build-backend = "hatchling.build"
+
+[project]
+name = "clipper"
+version = "0.1.0"
+description = "Pipeline local para clipping de VODs: ingesta, transcripción, detección de momentos, render vertical 9:16 con subtítulos y publicación."
+readme = "README.md"
+requires-python = ">=3.11"
+license = { text = "Proprietary" }
+dependencies = [
+    "typer>=0.12",
+    "pydantic>=2.7",
+    "pydantic-settings>=2.3",
+    "sqlalchemy>=2.0.30",
+    "pyyaml>=6.0",
+    "numpy>=1.26",
+    "av>=12.0",
+    "yt-dlp>=2024.10.0",
+    "streamlink>=6.8",
+    "faster-whisper>=1.0.3",
+    "fastapi>=0.111",
+    "uvicorn>=0.30",
+    "jinja2>=3.1",
+    "python-multipart>=0.0.9",
+    "httpx>=0.27",
+    "anthropic>=0.70",
+    "google-api-python-client>=2.130",
+    "google-auth-oauthlib>=1.2",
+]
+
+[project.optional-dependencies]
+postgres = ["psycopg[binary]>=3.2"]
+test = ["pytest>=8.0"]
+# FFmpeg empaquetado para desarrollo local sin FFmpeg en el PATH (no se usa en Docker).
+dev = ["pytest>=8.0", "imageio-ffmpeg>=0.5", "ruff>=0.6"]
+
+[project.scripts]
+clipper = "clipper.cli:app"
+
+[tool.hatch.build.targets.wheel]
+packages = ["src/clipper"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+addopts = "-m 'not slow'"
+markers = [
+    "integration: ejecuta FFmpeg real sobre un vídeo sintético",
+    "slow: descarga/usa el modelo Whisper real (lento, requiere red la primera vez)",
+]
+
+[tool.ruff]
+line-length = 120
+target-version = "py311"
+
+[tool.ruff.lint]
+select = ["E", "F", "I", "UP", "B", "SIM"]
+ignore = ["E501", "B008"]  # B008: patrón estándar de FastAPI (Form(...) en defaults)

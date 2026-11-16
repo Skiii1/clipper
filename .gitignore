@@ -1,0 +1,15 @@
+.venv/
+__pycache__/
+*.pyc
+.pytest_cache/
+.ruff_cache/
+*.egg-info/
+dist/
+build/
+
+# Datos, medios y secretos: nunca al repo
+.env
+data/
+*.mp4
+*.wav
+*.ass

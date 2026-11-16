@@ -1,0 +1,52 @@
+{% extends "base.html" %}
+{% from "_status.html" import status_badge, clip_card with context %}
+{% set running = jobs|selectattr('status', 'in', ['queued', 'running'])|list %}
+{% block head %}{% if video.status not in ['done', 'failed', 'cancelled'] or running %}<meta http-equiv="refresh" content="5">{% endif %}{% endblock %}
+{% block title %}{{ video.title }} · Clipper{% endblock %}
+{% block content %}
+<h1>{{ video.title }}</h1>
+<div class="row small" style="margin-bottom:16px">
+  {{ status_badge(video.status) }}
+  <span class="badge">{{ video.platform }}</span>
+  {% if video.duration %}<span class="badge">{{ (video.duration / 60)|round(1) }} min</span>{% endif %}
+  <span class="muted">{{ video.id }}</span>
+  <a class="small" href="{{ video.source_url }}" target="_blank" rel="noopener">origen</a>
+  {% if video.status not in ['done', 'failed', 'cancelled'] or running %}
+  <form method="post" action="/videos/{{ video.id }}/stop" style="margin-left:auto"
+        onsubmit="return confirm('¿Detener este vídeo? Se cancelan sus tareas pendientes y, si es un directo, se para la grabación. Los clips ya hechos se quedan.')">
+    <button type="submit" title="Ya tengo suficientes clips: parar aquí">Detener</button>
+  </form>
+  {% endif %}
+</div>
+{% if video.error %}<div class="card err-box">{{ video.error }}</div>{% endif %}
+
+<h2>Clips</h2>
+{% if clips %}
+<div class="grid">
+  {% for c in clips %}
+    <div>
+      {{ clip_card(c, platforms) }}
+      <form method="post" action="/clips/{{ c.id }}/rerender" class="row small" style="margin-top:6px">
+        <select name="template" style="width:auto">{% for t in templates_available %}<option value="{{ t }}" {% if t == c.template %}selected{% endif %}>{{ t }}</option>{% endfor %}</select>
+        <button type="submit">Re-renderizar</button>
+      </form>
+    </div>
+  {% endfor %}
+</div>
+{% else %}
+<p class="muted">Todavía no hay clips (la página se actualiza sola mientras el pipeline avanza).</p>
+{% endif %}
+
+<h2>Jobs</h2>
+<table>
+  <tr><th>#</th><th>Tipo</th><th>Estado</th><th>Intentos</th><th>Último evento / error</th><th></th></tr>
+  {% for j in jobs %}
+  <tr>
+    <td>{{ j.id }}</td><td>{{ j.type }}{% if j.clip_id %}<div class="muted small">{{ j.clip_id }}</div>{% endif %}</td>
+    <td>{{ status_badge(j.status) }}</td><td>{{ j.attempts }}/{{ j.max_attempts }}</td>
+    <td class="small">{% if j.last_error %}<div class="err-box">{{ j.last_error|truncate(400) }}</div>{% elif j.events %}{{ j.events[-1].message }}{% endif %}</td>
+    <td>{% if j.status == 'failed' %}<form method="post" action="/jobs/{{ j.id }}/retry"><button>Reintentar</button></form>{% endif %}</td>
+  </tr>
+  {% endfor %}
+</table>
+{% endblock %}

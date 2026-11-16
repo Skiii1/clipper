@@ -1,0 +1,19 @@
+# Gaming con facecam: facecam arriba, juego abajo.
+# Coordenadas RELATIVAS (0..1) del vídeo original 16:9. Ajusta facecam a donde esté tu cámara.
+width: 1080
+height: 1920
+fps: 30
+layout:
+  kind: split
+  split:
+    facecam: { x: 0.0, y: 0.0, w: 0.25, h: 0.30 }    # esquina superior izquierda
+    content: { x: 0.125, y: 0.0, w: 0.75, h: 1.0 }   # zona central del juego
+    facecam_height: 640                              # px de la mitad superior
+    facecam_on_top: true
+subtitles:
+  mode: karaoke
+  font: DejaVu Sans
+  font_size: 72
+  margin_v: 900          # sobre la línea de división
+  max_words_per_line: 4
+loudnorm: false        # true = normalizar volumen a -14 LUFS; false = audio original sin filtros

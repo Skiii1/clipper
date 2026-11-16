@@ -1,0 +1,16 @@
+# Recorte central a pantalla completa: ideal para just chatting / cámara centrada.
+width: 1080
+height: 1920
+fps: 30
+layout:
+  kind: center_crop
+  crop_x: 0.5            # 0 = izquierda, 1 = derecha
+subtitles:
+  mode: word             # una palabra cada vez, grande
+  font: DejaVu Sans
+  font_size: 110
+  uppercase: true
+  highlight_color: "#00E5FF"
+  margin_v: 520
+  max_words_per_line: 1
+loudnorm: false        # true = normalizar volumen a -14 LUFS; false = audio original sin filtros

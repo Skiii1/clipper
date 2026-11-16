@@ -1,0 +1,66 @@
+{% extends "base.html" %}
+{% from "_status.html" import status_badge %}
+{% block content %}
+<h1>Vídeos</h1>
+
+<div class="stats">
+  <div class="card stat"><div class="n">{{ counts.get('queued', 0) }}</div><div class="l">jobs en cola</div></div>
+  <div class="card stat"><div class="n">{{ counts.get('running', 0) }}</div><div class="l">en ejecución</div></div>
+  <div class="card stat"><div class="n">{{ counts.get('failed', 0) }}</div><div class="l">fallidos</div></div>
+  <div class="card stat"><div class="n"><a href="/review">{{ pending or 0 }}</a></div><div class="l">clips por aprobar</div></div>
+</div>
+
+<form class="card" method="post" action="/pipeline">
+  <div class="form-grid">
+    <div><label>URL del VOD/directo o ruta local</label><input type="text" name="source" placeholder="https://www.twitch.tv/videos/... o /data/samples/sample_vod.mp4" required></div>
+    <div><label>Plantilla</label>
+      <select name="template">{% for t in templates_available %}<option value="{{ t }}" {% if t == settings.render_template %}selected{% endif %}>{{ t }}</option>{% endfor %}</select>
+    </div>
+    <div><label>Transcripción</label>
+      <select name="transcribe_mode">
+        <option value="auto" selected>Automática (zonas calientes si dura más de {{ (settings.transcribe_hotspots_min_s / 60) | int }} min)</option>
+        <option value="hotspots">Solo zonas calientes (rápida)</option>
+        <option value="full">Completa (lenta en streams largos)</option>
+      </select></div>
+    <div><label>Subtítulos</label>
+      <select name="subtitles">
+        <option value="default" selected>Por defecto ({{ 'con' if settings.subtitles else 'sin' }} subtítulos)</option>
+        <option value="on">Con subtítulos</option>
+        <option value="off">Sin subtítulos</option>
+      </select></div>
+    <div><label>Nº clips</label><input type="number" name="clips" min="1" max="30" value="{{ settings.detect_target_clips }}"></div>
+  </div>
+  <div class="row small" style="margin-top:12px">
+    <span class="muted">Publicar en:</span>
+    {% for p in platforms %}<label style="display:inline"><input type="checkbox" name="platforms" value="{{ p }}" {% if p in settings.platform_list %}checked{% endif %}> {{ p }}</label>{% endfor %}
+    <label style="display:inline;margin-left:12px"><input type="checkbox" name="use_llm" value="true" {% if settings.llm_provider != 'none' %}checked{% endif %}> usar LLM ({{ settings.llm_provider }})</label>
+    <label style="display:inline;margin-left:12px" title="0 = hasta que acabe (máx. {{ settings.ingest_live_max_minutes }} min).{% if settings.ingest_live_chunk_minutes %} Se procesa por tramos de {{ settings.ingest_live_chunk_minutes }} min mientras graba.{% endif %}">Directo: grabar <input type="number" name="live_minutes" min="0" value="0" style="width:80px;display:inline"> min</label>
+    {% if not settings.require_approval %}<span class="badge warn" title="CLIPPER_REQUIRE_APPROVAL=false">se publica sin revisión</span>{% endif %}
+    <button class="primary" type="submit" style="margin-left:auto">Lanzar pipeline</button>
+  </div>
+</form>
+
+<h2>Recientes</h2>
+{% if videos %}
+<table>
+  <tr><th>Vídeo</th><th>Plataforma</th><th>Estado</th><th>Clips</th><th>Creado</th></tr>
+  {% for v in videos %}
+  <tr>
+    <td><a href="/videos/{{ v.id }}">{{ v.title|truncate(70) }}</a><div class="muted small">{{ v.id }}</div>
+      {% if v.error %}<div class="err-box">{{ v.error|truncate(300) }}</div>{% endif %}</td>
+    <td>{{ v.platform }}</td>
+    <td>{{ status_badge(v.status) }}
+      {% if v.status not in ['done', 'failed', 'cancelled'] %}
+      <form method="post" action="/videos/{{ v.id }}/stop" style="display:inline" onsubmit="return confirm('¿Detener este vídeo? Los clips ya hechos se quedan.')">
+        <button type="submit" class="small">Detener</button>
+      </form>
+      {% endif %}</td>
+    <td>{{ v.clips }}{% if v.pending %} <span class="badge warn">{{ v.pending }} por aprobar</span>{% endif %}</td>
+    <td class="small muted">{{ v.created_at.strftime('%Y-%m-%d %H:%M') }} UTC</td>
+  </tr>
+  {% endfor %}
+</table>
+{% else %}
+<p class="muted">Aún no hay vídeos. Lanza el pipeline con una URL o con <code>clipper make-sample</code> para generar un vídeo de prueba.</p>
+{% endif %}
+{% endblock %}

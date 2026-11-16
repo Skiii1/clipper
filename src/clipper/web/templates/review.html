@@ -1,0 +1,13 @@
+{% extends "base.html" %}
+{% from "_status.html" import clip_card with context %}
+{% block title %}Revisión · Clipper{% endblock %}
+{% block content %}
+<h1>Clips pendientes de aprobación</h1>
+<p class="muted small">Nada se publica sin tu aprobación mientras <code>CLIPPER_REQUIRE_APPROVAL=true</code>.
+  {% if settings.publish_dry_run %}Además la publicación está en modo simulado (<code>CLIPPER_PUBLISH_DRY_RUN=true</code>).{% endif %}</p>
+{% if clips %}
+<div class="grid">{% for c in clips %}{{ clip_card(c, platforms) }}{% endfor %}</div>
+{% else %}
+<p class="muted">No hay clips pendientes.</p>
+{% endif %}
+{% endblock %}

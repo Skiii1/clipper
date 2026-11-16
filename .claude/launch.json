@@ -1,0 +1,11 @@
+{
+  "version": "0.0.1",
+  "configurations": [
+    {
+      "name": "clipper-web",
+      "runtimeExecutable": "C:\\clipper\\.venv\\Scripts\\clipper.exe",
+      "runtimeArgs": ["--plain-logs", "web", "--port", "8000", "--with-worker"],
+      "port": 8000
+    }
+  ]
+}
