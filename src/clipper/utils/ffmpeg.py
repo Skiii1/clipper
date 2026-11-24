@@ -88,6 +88,24 @@ def has_encoder(name: str) -> bool:
     return any(line.split()[1:2] == [name] for line in proc.stdout.splitlines() if line.strip())
 
 
+@lru_cache(maxsize=8)
+def encoder_works(name: str) -> bool:
+    """Que el FFmpeg lo tenga compilado no basta (p. ej. h264_nvenc sin GPU NVIDIA): se prueba a
+    codificar medio segundo de vídeo sintético."""
+    if not has_encoder(name):
+        return False
+    extra = ["-pix_fmt", "nv12"] if name.endswith("_qsv") else ["-pix_fmt", "yuv420p"]
+    try:
+        proc = subprocess.run(
+            [ffmpeg_bin(), "-hide_banner", "-loglevel", "error", "-f", "lavfi", "-i",
+             "testsrc2=size=640x360:rate=30:duration=0.5", "-c:v", name, *extra, "-f", "null", "-"],
+            capture_output=True, text=True, check=False, timeout=30,
+        )
+    except (OSError, subprocess.TimeoutExpired, FFmpegNotFoundError):
+        return False
+    return proc.returncode == 0
+
+
 @dataclass(frozen=True)
 class MediaInfo:
     duration: float

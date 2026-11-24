@@ -89,7 +89,7 @@ class Settings(BaseSettings):
     # Subtítulos karaoke por defecto. Se puede cambiar por vídeo (pipeline/panel) y por clip (re-render).
     subtitles: bool = True
     render_workers: int = 0  # 0 = automático según núcleos (x264 ya usa varios hilos por render)
-    video_encoder: str = "libx264"  # o h264_nvenc con GPU NVIDIA
+    video_encoder: str = "libx264"  # h264_nvenc (NVIDIA), h264_qsv (Intel) o auto (la GPU que funcione)
     render_crf: int = 20
     render_preset: str = "veryfast"
 

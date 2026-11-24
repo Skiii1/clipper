@@ -14,6 +14,7 @@ Política (ToS / legal):
 
 from __future__ import annotations
 
+from collections.abc import Callable
 from pathlib import Path
 from typing import Any, Literal
 
@@ -59,7 +60,20 @@ class _YtdlpLogger:
         log.error("ytdlp.error", msg=msg)
 
 
-def _progress_hook_factory(heartbeat: Any = None) -> Any:
+def fmt_duration(seconds: float | None) -> str:
+    """'45 s', '12 min', '1 h 05 min'."""
+    if seconds is None or seconds < 0:
+        return "?"
+    seconds = int(round(seconds))
+    if seconds < 60:
+        return f"{seconds} s"
+    minutes = round(seconds / 60)
+    if minutes < 60:
+        return f"{minutes} min"
+    return f"{minutes // 60} h {minutes % 60:02d} min"
+
+
+def _progress_hook_factory(heartbeat: Any = None, event: Callable[[str], None] | None = None) -> Any:
     last = {"pct": -10.0}
 
     def hook(d: dict[str, Any]) -> None:
@@ -70,10 +84,17 @@ def _progress_hook_factory(heartbeat: Any = None) -> Any:
         total = d.get("total_bytes") or d.get("total_bytes_estimate")
         if not total:
             return
-        pct = 100.0 * d.get("downloaded_bytes", 0) / total
+        done = d.get("downloaded_bytes", 0)
+        pct = 100.0 * done / total
         if pct - last["pct"] >= 10:
             last["pct"] = pct
-            log.info("ingest.progress", percent=round(pct, 1), file=Path(d.get("filename", "")).name)
+            eta = d.get("eta")
+            log.info("ingest.progress", percent=round(pct, 1), eta_s=eta, file=Path(d.get("filename", "")).name)
+            if event is not None:
+                event(
+                    f"descargando: {pct:.0f}% ({done / 1e6:.0f}/{total / 1e6:.0f} MB)"
+                    + (f" · quedan ~{fmt_duration(eta)}" if eta else "")
+                )
 
     return hook
 
@@ -99,7 +120,9 @@ def video_format() -> str:
 AUDIO_FORMAT = "ba/wa*/w"
 
 
-def _base_opts(outtmpl: Path, fmt: str, heartbeat: Any = None) -> dict[str, Any]:
+def _base_opts(
+    outtmpl: Path, fmt: str, heartbeat: Any = None, event: Callable[[str], None] | None = None
+) -> dict[str, Any]:
     settings = get_settings()
     opts: dict[str, Any] = {
         "format": fmt,
@@ -112,7 +135,7 @@ def _base_opts(outtmpl: Path, fmt: str, heartbeat: Any = None) -> dict[str, Any]
         "concurrent_fragment_downloads": 4,
         "ffmpeg_location": ffmpeg_bin(),
         "logger": _YtdlpLogger(),
-        "progress_hooks": [_progress_hook_factory(heartbeat)],
+        "progress_hooks": [_progress_hook_factory(heartbeat, event)],
     }
     if settings.ingest_rate_limit:
         opts["ratelimit"] = settings.ingest_rate_limit
@@ -148,8 +171,30 @@ def resolve_mode(mode: IngestMode, duration: float | None) -> Literal["full", "s
     return "sections" if duration and duration >= min_s else "full"
 
 
+def probe_url(url: str, tmp_dir: Path) -> dict[str, Any]:
+    """Solo metadatos (título, duración, si es directo), sin descargar nada."""
+    from yt_dlp.utils import DownloadError
+
+    tmp_dir.mkdir(parents=True, exist_ok=True)
+    try:
+        with _ydl(_base_opts(tmp_dir / "probe.%(ext)s", "bv*+ba/b")) as ydl:
+            info = ydl.extract_info(url, download=False)
+    except DownloadError as exc:
+        raise _wrap_download_error(exc) from exc
+    if info is None:
+        raise IngestError("yt-dlp no devolvió metadatos", retryable=False)
+    if info.get("_type") in {"playlist", "multi_video"}:
+        raise IngestError("La URL es una playlist; pasa la URL de un único VOD.", retryable=False)
+    return {"title": info.get("title"), "duration": info.get("duration"), "is_live": bool(info.get("is_live"))}
+
+
 def download_vod(
-    url: str, dest_dir: Path, video_id: str, mode: IngestMode = "auto", heartbeat: Any = None
+    url: str,
+    dest_dir: Path,
+    video_id: str,
+    mode: IngestMode = "auto",
+    heartbeat: Any = None,
+    event: Callable[[str], None] | None = None,
 ) -> IngestResult:
     from yt_dlp.utils import DownloadError
 
@@ -168,7 +213,9 @@ def download_vod(
         chosen = resolve_mode(mode, info.get("duration"))
         audio_only = chosen == "sections"
         stem = f"{video_id}.audio" if audio_only else video_id
-        opts = _base_opts(dest_dir / f"{stem}.%(ext)s", AUDIO_FORMAT if audio_only else video_format(), heartbeat)
+        opts = _base_opts(
+            dest_dir / f"{stem}.%(ext)s", AUDIO_FORMAT if audio_only else video_format(), heartbeat, event
+        )
         if not audio_only:
             opts["merge_output_format"] = "mp4"
         log.info(

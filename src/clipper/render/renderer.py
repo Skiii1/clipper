@@ -35,14 +35,30 @@ class RenderResult:
     subtitled: bool
 
 
+def resolve_encoder(name: str) -> str:
+    """``auto``: GPU si hay una que funcione de verdad (NVIDIA, luego Intel Quick Sync), si no libx264."""
+    if name != "auto":
+        return name
+    from clipper.utils.ffmpeg import encoder_works
+
+    for candidate in ("h264_nvenc", "h264_qsv"):
+        if encoder_works(candidate):
+            return candidate
+    return "libx264"
+
+
 def encoder_args(settings: Settings) -> list[str]:
-    enc = settings.video_encoder
+    enc = resolve_encoder(settings.video_encoder)
     if enc == "libx264":
         return ["-c:v", "libx264", "-preset", settings.render_preset, "-crf", str(settings.render_crf),
                 "-profile:v", "high", "-pix_fmt", "yuv420p"]
     if enc.endswith("_nvenc"):
         return ["-c:v", enc, "-preset", "p5", "-rc", "vbr", "-cq", str(settings.render_crf), "-b:v", "0",
                 "-pix_fmt", "yuv420p"]
+    if enc.endswith("_qsv"):
+        # global_quality ~ CRF (ICQ). nv12 es el formato nativo de Quick Sync (equivale a yuv420p).
+        return ["-c:v", enc, "-preset", "veryfast", "-global_quality", str(settings.render_crf),
+                "-look_ahead", "0", "-pix_fmt", "nv12"]
     return ["-c:v", enc, "-pix_fmt", "yuv420p"]
 
 

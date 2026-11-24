@@ -149,7 +149,15 @@ python -m venv .venv
 .venv\Scripts\clipper web --with-worker
 ```
 
-> En Windows sin Docker, cambia `subtitles.font` de las plantillas a una fuente instalada (p. ej. `Arial`) si `DejaVu Sans` no está.
+En Windows también puedes hacer doble clic en **`iniciar.bat`**: arranca el panel con el worker y abre el navegador (si ya estaba en marcha, solo abre el navegador). Para que arranque solo al iniciar sesión:
+
+```powershell
+powershell -ExecutionPolicy Bypass -File inicio-automatico.ps1
+```
+
+(`-Quitar` lo desactiva). Crea un acceso directo en tu carpeta *Inicio*; no necesita administrador.
+
+> Fuentes: si la de la plantilla (`DejaVu Sans`) no está instalada en Windows, los subtítulos usan `Arial` automáticamente (o `Segoe UI`/`Verdana`).
 
 ## Configuración
 
@@ -171,7 +179,7 @@ Todo por variables de entorno o `.env` (ver [`.env.example`](.env.example)). Las
 | `CLIPPER_RENDER_TEMPLATE` | `default` | plantilla en `templates/` |
 | `CLIPPER_SUBTITLES` | `true` | subtítulos karaoke. Se puede cambiar por vídeo (`--no-subtitles` o el desplegable del panel) y por clip (botón "Quitar/Poner subtítulos" en la revisión, o `clipper render <id> --no-subtitles`) |
 | `CLIPPER_RENDER_WORKERS` | `0` (auto) | renders en paralelo; auto = 1 por cada 4 núcleos |
-| `CLIPPER_VIDEO_ENCODER` | `libx264` | `h264_nvenc` con GPU |
+| `CLIPPER_VIDEO_ENCODER` | `libx264` | `h264_nvenc` (NVIDIA), `h264_qsv` (Intel Quick Sync) o `auto` (prueba la GPU y, si no funciona, libx264). En una Intel UHD, QSV apenas es más rápido que x264 `veryfast` pero libera CPU |
 | `CLIPPER_REQUIRE_APPROVAL` | `true` | los clips quedan en `pending_approval`; `false` = se publican solos al renderizarse |
 | `CLIPPER_INGEST_LIVE_CHUNK_MINUTES` | `30` | directos: cada N min el tramo grabado sigue el pipeline completo mientras se graba el resto; `0` = procesar al final |
 | `CLIPPER_PUBLISH_DRY_RUN` | `true` | simula toda publicación (manifiesto JSON en `data/published/`) |
@@ -239,11 +247,12 @@ Añade `--plain-logs` para logs legibles en consola y `-v` para DEBUG. Por defec
 
 `clipper web` (o el servicio `web` de Docker) sirve en `127.0.0.1:8000`:
 
-- **Vídeos:** lanzar el pipeline con una URL o ruta, ver el estado y los errores.
-- **Vídeo:** reproductor de cada clip, puntuación y motivo, re-render con otra plantilla, jobs con errores y botón de reintento.
+- **Vídeos:** lanzar el pipeline con una URL o ruta, ver el estado y los errores. Al pegar la URL se consulta la duración (sin descargar) y se muestra **cuánto tardará** con cada modo de transcripción, con aviso si «Completa» va a tardar mucho más que «Automática». Las velocidades se miden en tu equipo y tu conexión tras cada transcripción/descarga (`data/stats.json`), así que la estimación se afina sola.
+- **Vídeo:** progreso en vivo con tiempo restante (descarga y transcripción), **cambio del modo de transcripción a mitad** (si aún descarga, se aplica al terminar sin cancelarla; si ya transcribe, se relanza y reaprovecha lo transcrito), reproductor de cada clip, puntuación y motivo, re-render con otra plantilla, jobs con errores y botón de reintento.
+- **Misma URL otra vez:** si ya se descargó y el audio sigue en disco, se reutiliza en lugar de bajarla de nuevo.
 - **Revisión:** cola de clips `pending_approval`, con título y hashtags editables, selección de plataformas y botones aprobar/rechazar.
 - **Jobs:** todos los jobs, sus eventos y reintentos.
-- **API JSON:** `/api/videos`, `/api/videos/{id}`, `/api/jobs`, `/healthz`, y documentación OpenAPI en `/api/docs`.
+- **API JSON:** `/api/videos`, `/api/videos/{id}`, `/api/jobs`, `/api/estimate?source=…&clips=N`, `/healthz`, y documentación OpenAPI en `/api/docs`.
 
 No tiene login: está pensado para uso local. Los POST con un `Origin` distinto se rechazan, así que una web externa no puede aprobar clips enviando formularios a tu localhost. **No lo expongas a internet.**
 
@@ -254,7 +263,7 @@ No tiene login: está pensado para uso local. Los POST con un `Origin` distinto 
 - **VODs:** API Python de **yt-dlp** con `bv*[height<=1080]+ba` remuxeado a MP4. Nunca se activa `allow_unplayable_formats` (DRM) ni se pasan cookies. Los errores del tipo "privado", "solo miembros" o "DRM" se marcan como **no reintentables**.
 - **Directos:** API Python de **streamlink** (3 segmentos HLS en paralelo) → tubería → FFmpeg `-c copy` con el *segment muxer*, hasta que acaba el directo o `--live-minutes`. Un directo no se puede bajar más rápido de lo que dura, así que lo que se acorta es la espera: cada `CLIPPER_INGEST_LIVE_CHUNK_MINUTES` FFmpeg cierra un tramo MP4 (cortado en un fotograma clave, **sin recodificar: misma calidad**) y se crea un vídeo hijo (`Directo … · tramo N`) que se transcribe, detecta, renderiza y publica mientras sigue la grabación. Al terminar el directo solo falta procesar el último tramo. Los tramos no se solapan (no hay clips duplicados), así que un momento que caiga justo en un corte puede quedar partido. `clipper ingest --live-minutes` sin pipeline graba un único MP4 como antes. Si yt-dlp detecta que una URL está en directo, se desvía automáticamente a streamlink.
 - **Archivo local:** se referencia sin copiar.
-- **Plataformas:** YouTube y Twitch son estables en yt-dlp. **Kick: best effort.** No tiene API oficial de VODs y su extractor se rompe con frecuencia; si falla, descarga el VOD por tu cuenta y pásalo como archivo local.
+- **Plataformas:** YouTube y Twitch son estables en yt-dlp. **Kick: best effort** (se instala `curl_cffi` para la *impersonation* que pide su extractor). Kick sirve audio y vídeo juntos en HLS, así que en modo `sections` se baja la calidad más baja (160p, ~230 kbit/s ≈ 1 GB para 9 h) en lugar de solo el audio. No tiene API oficial de VODs y su extractor se rompe con frecuencia; si falla, descarga el VOD por tu cuenta y pásalo como archivo local.
 - **Siempre** se extrae un WAV mono de 16 kHz, que comparten Whisper y el análisis de energía.
 
 ```bash

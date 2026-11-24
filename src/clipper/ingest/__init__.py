@@ -25,6 +25,7 @@ def ingest(
     live_chunk_minutes: float = 0,
     on_live_chunk: ChunkFn | None = None,
     heartbeat: Callable[[], None] | None = None,
+    event: Callable[[str], None] | None = None,
 ) -> IngestResult:
     """Descarga (o referencia) el medio y devuelve su ruta local.
 
@@ -48,7 +49,9 @@ def ingest(
     from clipper.ingest.ytdlp_ingest import LiveStreamDetected, download_vod
 
     try:
-        return download_vod(url, dest_dir, video_id, mode=mode, heartbeat=heartbeat)  # type: ignore[arg-type]
+        return download_vod(  # type: ignore[arg-type]
+            url, dest_dir, video_id, mode=mode, heartbeat=heartbeat, event=event
+        )
     except LiveStreamDetected:
         from clipper.config import get_settings
         from clipper.ingest.live import record_live

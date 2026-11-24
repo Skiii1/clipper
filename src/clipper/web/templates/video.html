@@ -19,6 +19,25 @@
   {% endif %}
 </div>
 {% if video.error %}<div class="card err-box">{{ video.error }}</div>{% endif %}
+{% set now = running|selectattr('events')|list %}
+{% if now %}
+<div class="card small" style="margin-bottom:16px">
+  {% for j in now %}<div><strong>Ahora ({{ j.type }}):</strong> {{ j.events[-1].message }}</div>{% endfor %}
+</div>
+{% endif %}
+{% if video.status in ['queued', 'ingesting', 'ingested', 'transcribing'] %}
+<form method="post" action="/videos/{{ video.id }}/transcribe-mode" class="row small" style="margin-bottom:16px"
+      {% if video.status == 'transcribing' %}onsubmit="return confirm('La transcripción en curso se relanzará con el modo nuevo (lo ya transcrito se reaprovecha si encaja). La descarga no se toca. ¿Seguir?')"{% endif %}>
+  <span class="muted">Transcripción:</span>
+  <select name="mode" style="width:auto">
+    <option value="auto" {% if video.transcribe_mode == 'auto' %}selected{% endif %}>Automática</option>
+    <option value="hotspots" {% if video.transcribe_mode == 'hotspots' %}selected{% endif %}>Solo zonas calientes (rápida)</option>
+    <option value="full" {% if video.transcribe_mode == 'full' %}selected{% endif %}>Completa (lenta en streams largos)</option>
+  </select>
+  <button type="submit">Cambiar</button>
+  <span class="muted">{% if video.status == 'transcribing' %}relanza la transcripción; la descarga ya está hecha{% else %}se aplica al terminar la descarga, sin cancelarla{% endif %}</span>
+</form>
+{% endif %}
 
 <h2>Clips</h2>
 {% if clips %}

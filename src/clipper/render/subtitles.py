@@ -8,6 +8,7 @@ Shorts/TikTok y, a diferencia de ``\\k``, permite resaltar una sola palabra.
 from __future__ import annotations
 
 from clipper.models import Word
+from clipper.render.fonts import resolve_font
 from clipper.render.templates import SubtitleStyle
 
 SENTENCE_END = (".", "!", "?", "…")
@@ -91,7 +92,7 @@ def _header(style: SubtitleStyle, width: int, height: int) -> str:
         "Format: Name, Fontname, Fontsize, PrimaryColour, SecondaryColour, OutlineColour, BackColour, "
         "Bold, Italic, Underline, StrikeOut, ScaleX, ScaleY, Spacing, Angle, BorderStyle, Outline, Shadow, "
         "Alignment, MarginL, MarginR, MarginV, Encoding\n"
-        f"Style: Default,{style.font},{style.font_size},{primary},{secondary},{outline},{back},"
+        f"Style: Default,{resolve_font(style.font)},{style.font_size},{primary},{secondary},{outline},{back},"
         f"{bold},0,0,0,100,100,0,0,1,{style.outline:g},{style.shadow:g},2,"
         f"{style.margin_h},{style.margin_h},{style.margin_v},1\n\n"
         "[Events]\n"

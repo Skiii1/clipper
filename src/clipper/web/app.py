@@ -77,6 +77,7 @@ def _video_dict(v: Video) -> dict[str, Any]:
         "status": v.status,
         "error": v.error,
         "duration": v.duration,
+        "transcribe_mode": (v.options or {}).get("transcribe_mode") or "auto",
         "created_at": v.created_at,
         "clips": len(v.clips),
         "pending": sum(1 for c in v.clips if c.status == "pending_approval"),
@@ -235,6 +236,17 @@ def create_app() -> FastAPI:
             raise HTTPException(404, str(exc)) from exc
         return RedirectResponse(request.headers.get("referer") or f"/videos/{video_id}", status_code=303)
 
+    @app.post("/videos/{video_id}/transcribe-mode")
+    def change_mode(request: Request, video_id: str, mode: str = Form(...)) -> Any:
+        from clipper.errors import NonRetryableError
+        from clipper.pipeline import change_transcribe_mode
+
+        try:
+            change_transcribe_mode(video_id, mode)
+        except NonRetryableError as exc:
+            raise HTTPException(400, str(exc)) from exc
+        return RedirectResponse(f"/videos/{video_id}", status_code=303)
+
     @app.post("/jobs/stop-all")
     def stop_all(request: Request) -> Any:
         from clipper.pipeline import stop_all as _stop_all
@@ -284,6 +296,40 @@ def create_app() -> FastAPI:
             if video is None:
                 raise HTTPException(404)
             return {**_video_dict(video), "clips_detail": [_clip_dict(c) for c in video.clips]}
+
+    @app.get("/api/estimate")
+    def api_estimate(source: str, clips: int = 0) -> Any:
+        """Duración del vídeo (sin descargarlo) y tiempos estimados por modo de transcripción."""
+        from clipper import stats
+        from clipper.errors import ClipperError
+        from clipper.ingest.base import is_local_path
+
+        source = source.strip()
+        if not source:
+            raise HTTPException(400, "Falta la URL o ruta")
+        title = None
+        is_live = False
+        if not is_local_path(source) and urlparse(source).scheme not in {"http", "https"}:
+            return JSONResponse({"error": "No es una URL http(s) ni un archivo que exista"}, status_code=422)
+        try:
+            if is_local_path(source):
+                from clipper.utils.ffmpeg import probe
+
+                duration = probe(Path(source.removeprefix("file://"))).duration
+                remote = False
+            else:
+                from clipper.ingest.ytdlp_ingest import probe_url
+
+                meta = probe_url(source, settings.tmp_dir)
+                duration, title, is_live = meta["duration"], meta["title"], meta["is_live"]
+                remote = True
+        except Exception as exc:  # noqa: BLE001 - es solo una estimación: nunca un 500
+            msg = str(exc) if isinstance(exc, ClipperError | OSError | ValueError) else f"{type(exc).__name__}: {exc}"
+            return JSONResponse({"error": msg[:300]}, status_code=422)
+        if is_live or not duration:
+            return {"title": title, "is_live": is_live, "duration": None}
+        return {"title": title, "is_live": False,
+                **stats.estimate(float(duration), settings, remote=remote, target_clips=clips or None)}
 
     @app.get("/api/jobs")
     def api_jobs(status: str | None = None) -> Any:

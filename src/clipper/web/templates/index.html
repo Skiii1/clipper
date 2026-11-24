@@ -10,7 +10,7 @@
   <div class="card stat"><div class="n"><a href="/review">{{ pending or 0 }}</a></div><div class="l">clips por aprobar</div></div>
 </div>
 
-<form class="card" method="post" action="/pipeline">
+<form class="card" method="post" action="/pipeline" id="pipeline-form">
   <div class="form-grid">
     <div><label>URL del VOD/directo o ruta local</label><input type="text" name="source" placeholder="https://www.twitch.tv/videos/... o /data/samples/sample_vod.mp4" required></div>
     <div><label>Plantilla</label>
@@ -30,6 +30,7 @@
       </select></div>
     <div><label>Nº clips</label><input type="number" name="clips" min="1" max="30" value="{{ settings.detect_target_clips }}"></div>
   </div>
+  <div id="estimate" class="small muted" style="margin-top:10px" aria-live="polite"></div>
   <div class="row small" style="margin-top:12px">
     <span class="muted">Publicar en:</span>
     {% for p in platforms %}<label style="display:inline"><input type="checkbox" name="platforms" value="{{ p }}" {% if p in settings.platform_list %}checked{% endif %}> {{ p }}</label>{% endfor %}
@@ -63,4 +64,59 @@
 {% else %}
 <p class="muted">Aún no hay vídeos. Lanza el pipeline con una URL o con <code>clipper make-sample</code> para generar un vídeo de prueba.</p>
 {% endif %}
+<script>
+(() => {
+  const form = document.getElementById('pipeline-form');
+  const box = document.getElementById('estimate');
+  const src = form.elements['source'], mode = form.elements['transcribe_mode'], clips = form.elements['clips'];
+  const names = {auto: 'Automática', hotspots: 'Solo zonas calientes', full: 'Completa'};
+  let data = null, timer = null, seq = 0;
+  const fmt = (s) => {
+    if (s == null) return '?';
+    s = Math.round(s);
+    if (s < 60) return s + ' s';
+    const m = Math.round(s / 60);
+    return m < 60 ? m + ' min' : Math.floor(m / 60) + ' h ' + String(m % 60).padStart(2, '0') + ' min';
+  };
+  const esc = (t) => String(t).replace(/[&<>"']/g, (c) => ({'&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;'}[c]));
+  function draw() {
+    if (!data) { box.innerHTML = ''; return; }
+    if (data.error) { box.textContent = 'No se pudo calcular la duración: ' + data.error; return; }
+    if (data.is_live) { box.textContent = 'Es un directo: se graba por tramos y cada tramo se procesa mientras sigue.'; return; }
+    if (!data.duration) { box.textContent = 'No se conoce la duración de este vídeo.'; return; }
+    const sel = mode.value, m = data.modes[sel];
+    const parts = Object.keys(names).map((k) =>
+      (k === sel ? '<strong>' : '') + names[k] + ' ≈ ' + fmt(data.modes[k].seconds) + (k === sel ? '</strong>' : ''));
+    const dl = data.download_s == null ? 'descarga: según tu conexión' :
+      (data.download_s ? 'descarga ≈ ' + fmt(data.download_s) + (data.download_measured ? '' : ' (estimada)') : '');
+    let total = m.seconds + (data.download_s || 0) + data.render_s;
+    let html = (data.title ? esc(data.title) + ' · ' : '') + 'dura ' + fmt(data.duration) +
+      '. Transcripción: ' + parts.join(' · ') + '. ' + (dl ? dl + ' · ' : '') + 'render ≈ ' + fmt(data.render_s) +
+      '. <strong>Total ≈ ' + fmt(total) + (data.download_s == null ? ' + descarga' : '') + '</strong>' +
+      (data.transcribe_measured ? '' : ' <span title="Aún no hay medidas de este equipo">(aprox.: se afina tras la primera transcripción)</span>');
+    if (sel === 'full' && data.modes.full.seconds > 1800 && data.modes.auto.seconds < data.modes.full.seconds / 2) {
+      html += '<div class="badge warn" style="margin-top:6px">Completa tardará ' + fmt(data.modes.full.seconds) +
+        ' solo en transcribir; Automática, ' + fmt(data.modes.auto.seconds) + '.</div>';
+    }
+    box.innerHTML = html;
+  }
+  async function load() {
+    const v = src.value.trim();
+    if (!v) { data = null; draw(); return; }
+    const my = ++seq;
+    box.textContent = 'Calculando duración…';
+    try {
+      const r = await fetch('/api/estimate?source=' + encodeURIComponent(v) + '&clips=' + (parseInt(clips.value) || 0));
+      const j = await r.json();
+      if (my !== seq) return;
+      data = r.ok ? j : {error: j.error || j.detail || r.statusText};
+    } catch (e) { if (my === seq) data = {error: String(e)}; }
+    if (my === seq) draw();
+  }
+  const later = () => { clearTimeout(timer); timer = setTimeout(load, 700); };
+  src.addEventListener('input', later);
+  clips.addEventListener('change', later);
+  mode.addEventListener('change', draw);
+})();
+</script>
 {% endblock %}

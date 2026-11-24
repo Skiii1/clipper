@@ -22,9 +22,11 @@ from typing import TYPE_CHECKING, Any
 
 from sqlalchemy import select
 
+from clipper import stats
 from clipper.config import Settings, get_settings
 from clipper.errors import NonRetryableError
 from clipper.ingest import detect_platform, ingest
+from clipper.ingest.base import is_local_path
 from clipper.logs import get_logger
 from clipper.models import MomentList, Transcript
 from clipper.publish import PublishRequest, get_publisher
@@ -129,6 +131,52 @@ def spawn_live_chunk(
     return child_id
 
 
+_INGEST_KEYS = ("ingest_mode", "webpage_url")
+
+
+def _find_reusable_download(video_id: str, source: str, options: dict[str, Any]) -> dict[str, Any] | None:
+    """Otro vídeo con la MISMA URL cuya descarga sigue en disco (para no bajarla otra vez)."""
+    if options.get("live_minutes") or is_local_path(source):
+        return None
+    wanted = options.get("ingest_mode")
+    with session_scope() as s:
+        candidates = s.scalars(
+            select(Video)
+            .where(Video.source_url == source, Video.id != video_id, Video.audio_path.is_not(None))
+            .order_by(Video.created_at.desc())
+        )
+        for v in candidates:
+            opts = v.options or {}
+            if opts.get("live_chunks") or not v.duration:
+                continue
+            if not Path(v.audio_path).is_file():
+                continue
+            has_video = bool(v.path and Path(v.path).is_file())
+            sections = opts.get("ingest_mode") == "sections" and not v.path
+            if not (has_video or sections):
+                continue
+            if wanted == "full" and not has_video:  # pidió el vídeo entero y solo hay audio
+                continue
+            return {
+                "id": v.id,
+                "path": v.path if has_video else None,
+                "audio_path": v.audio_path,
+                "title": v.title,
+                "uploader": v.uploader,
+                "duration": v.duration,
+                "options": {k: opts[k] for k in _INGEST_KEYS if k in opts},
+            }
+    return None
+
+
+def _merge_ingest_options(video_id: str, ingest_opts: dict[str, Any]) -> dict[str, Any]:
+    """Opciones actuales del vídeo + las que decide la ingesta. Se releen al final porque el usuario
+    puede haber cambiado otras (p. ej. el modo de transcripción) mientras se descargaba."""
+    with session_scope() as s:
+        current = dict(_get_video(s, video_id).options or {})
+    return {**current, **{k: ingest_opts[k] for k in _INGEST_KEYS if k in ingest_opts}}
+
+
 def run_ingest(
     video_id: str,
     settings: Settings | None = None,
@@ -146,9 +194,27 @@ def run_ingest(
     _set_video_status(video_id, "ingesting")
     chunk_minutes = settings.ingest_live_chunk_minutes if chain_live_chunks else 0
 
+    reuse = _find_reusable_download(video_id, source, options)
+    if reuse is not None:
+        _set_video_status(
+            video_id,
+            "ingested",
+            path=reuse["path"],
+            audio_path=reuse["audio_path"],
+            title=known_title or reuse["title"],
+            uploader=reuse["uploader"],
+            duration=reuse["duration"],
+            options=_merge_ingest_options(video_id, reuse["options"]),
+        )
+        if event is not None:
+            event(f"reutilizada la descarga de {reuse['id']} (misma URL): no se baja otra vez")
+        log.info("stage.ingest.reused", video_id=video_id, from_video=reuse["id"])
+        return Path(reuse["path"] or reuse["audio_path"])
+
     def on_chunk(chunk: LiveChunk) -> None:
         spawn_live_chunk(video_id, chunk, settings, event)
 
+    started = time.monotonic()
     result = ingest(
         source,
         settings.videos_dir,
@@ -158,7 +224,11 @@ def run_ingest(
         live_chunk_minutes=chunk_minutes,
         on_live_chunk=on_chunk if chunk_minutes else None,
         heartbeat=heartbeat,
+        event=event,
     )
+    elapsed = time.monotonic() - started
+    if result.duration and not result.is_live_recording and not is_local_path(source) and elapsed > 1:
+        stats.record("ingest:sections" if result.audio_only else "ingest:full", result.duration / elapsed, settings)
     if result.extra.get("chunks"):
         with session_scope() as s:
             video = _get_video(s, video_id)
@@ -185,10 +255,17 @@ def run_ingest(
         title=known_title or result.title,
         uploader=result.uploader,
         duration=result.duration,
-        options=options,
+        options=_merge_ingest_options(video_id, options),
     )
     log.info("stage.ingest.done", video_id=video_id, path=str(result.path), mode=options["ingest_mode"])
     return result.path
+
+
+def _wav_seconds(path: Path) -> float:
+    import wave
+
+    with wave.open(str(path), "rb") as wf:
+        return wf.getnframes() / float(wf.getframerate() or 16000)
 
 
 def plan_transcription(
@@ -238,9 +315,15 @@ def run_transcribe(
         audio, settings, mode=options.get("transcribe_mode"), target_clips=options.get("target_clips")
     )
     cache_dir = settings.transcripts_dir / f"{video_id}.parts"
+    resumed = cache_dir.is_dir() and any(cache_dir.iterdir())
+    started = time.monotonic()
     transcript = (transcriber or get_transcriber(settings)).transcribe(
         audio, regions=regions, progress=progress, cache_dir=cache_dir
     )
+    elapsed = time.monotonic() - started
+    if transcriber is None and not resumed and elapsed > 5:  # solo medidas limpias del Whisper real
+        audio_s = sum(b - a for a, b in regions) if regions else _wav_seconds(audio)
+        stats.record(f"transcribe:{stats.whisper_key(settings)}", audio_s / elapsed, settings)
     out = settings.transcripts_dir / f"{video_id}.json"
     transcript.save(out)
     if not settings.keep_temp:
@@ -351,6 +434,7 @@ def run_render(
     template = load_template(template_name, settings.templates_dir)
     words = Transcript.load(transcript_path).words_between(start, end) if with_subs else []
     out = settings.clips_dir / video_id / f"{clip_id}.mp4"
+    started = time.monotonic()
     try:
         offset = 0.0
         if src is None:  # modo sections: bajar solo el tramo de este clip
@@ -372,6 +456,7 @@ def run_render(
         clip.thumb_path = str(result.thumb_path) if result.thumb_path else None
         clip.status = "rendered"
         clip.error = None
+    stats.record("render:s_per_clip", time.monotonic() - started, settings)
     return result.path
 
 
@@ -479,17 +564,27 @@ def handle_ingest(ctx: JobContext, payload: dict[str, Any]) -> None:
 
 
 def handle_transcribe(ctx: JobContext, payload: dict[str, Any]) -> None:
+    from clipper.ingest.ytdlp_ingest import fmt_duration
+
     video_id = payload["video_id"]
     last = {"pct": -1}
+    started = time.monotonic()
 
     def progress(done_s: float, total_s: float) -> None:
         ctx.heartbeat()  # un job de horas no debe parecer abandonado
         pct = int(100 * done_s / max(total_s, 1e-6))
         if pct // 10 > last["pct"] // 10 or pct == 100:
             last["pct"] = pct
-            ctx.event(f"transcribiendo: {pct}% ({done_s / 60:.0f}/{total_s / 60:.0f} min de audio)")
+            msg = f"transcribiendo: {pct}% ({done_s / 60:.0f}/{total_s / 60:.0f} min de audio)"
+            elapsed = time.monotonic() - started
+            if 0 < pct < 100 and elapsed > 10:
+                msg += f" · quedan ~{fmt_duration(elapsed / done_s * (total_s - done_s))}"
+            ctx.event(msg)
 
     out = run_transcribe(video_id, ctx.settings, progress=progress)
+    with session_scope() as s:
+        if q.is_cancelled(s, ctx.job_id):  # se relanzó con otro modo mientras acababa
+            return
     ctx.event(f"transcripción guardada en {out.name}")
     if payload.get("chain") and not _video_cancelled(video_id):
         _enqueue("detect", {"video_id": video_id, "chain": True}, video_id=video_id)
@@ -569,6 +664,46 @@ def on_final_failure(job_type: str, payload: dict[str, Any], error: str) -> None
             if clip:
                 clip.status = "failed"
                 clip.error = f"{job_type}: {error}"[:4000]
+
+
+TRANSCRIBE_MODES = ("auto", "full", "hotspots")
+_BEFORE_TRANSCRIBE = {"queued", "ingesting", "ingested"}
+
+
+def change_transcribe_mode(video_id: str, mode: str) -> str:
+    """Cambia el modo de transcripción de un vídeo que aún no ha terminado de transcribirse.
+
+    - Antes de transcribir (en cola / descargando): solo se guarda; la descarga sigue intacta.
+    - Transcribiendo: se cancela esa transcripción y se encola otra con el modo nuevo. Los bloques ya
+      transcritos están en caché y se reutilizan si caen dentro de lo que toca transcribir ahora.
+    Devuelve un mensaje para mostrar al usuario.
+    """
+    if mode not in TRANSCRIBE_MODES:
+        raise NonRetryableError(f"Modo desconocido: {mode}")
+    with session_scope() as s:
+        video = _get_video(s, video_id)
+        status = video.status or "queued"
+        if status not in _BEFORE_TRANSCRIBE | {"transcribing"}:
+            raise NonRetryableError(f"El vídeo ya pasó la transcripción (estado: {status}); no se puede cambiar")
+        opts = dict(video.options or {})
+        if (opts.get("transcribe_mode") or "auto") == mode:
+            return "Ese ya era el modo de transcripción."
+        if mode == "auto":
+            opts.pop("transcribe_mode", None)
+        else:
+            opts["transcribe_mode"] = mode
+        video.options = opts
+        if status != "transcribing":
+            return "Modo de transcripción cambiado; la descarga sigue igual."
+        running = list(s.scalars(select(Job).where(
+            Job.video_id == video_id, Job.type == "transcribe", Job.status.in_(q.ACTIVE_STATUSES))))
+        chain = any((j.payload or {}).get("chain") for j in running) or not running
+        for job in running:
+            job.status = "cancelled"
+            q.add_event(s, job.id, "info", f"relanzado con modo {mode}")
+        q.enqueue(s, "transcribe", {"video_id": video_id, "chain": chain}, video_id=video_id)
+    log.info("pipeline.transcribe_mode_changed", video_id=video_id, mode=mode)
+    return "Transcripción relanzada con el modo nuevo (arranca en cuanto se libere la actual)."
 
 
 def stop_video(video_id: str) -> dict[str, int]:
